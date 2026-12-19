@@ -14,18 +14,20 @@ import {
   StatusBar,
   NativeSyntheticEvent,
   TextInputKeyPressEventData,
+  ActivityIndicator,
 } from "react-native";
 
 // ─── Types ───────────────────────────────────────────────────────────────────
 interface VerifyOtpScreenProps {
   phoneNumber?: string;
+  devOtp?: string;
   onVerify?: (otp: string) => void;
   onResend?: () => void;
   onBack?: () => void;
 }
 
 const OTP_LENGTH = 6;
-const TIMER_SECONDS = 36;
+const TIMER_SECONDS = 60;
 
 // ─── Logo Component ──────────────────────────────────────────────────────────
 const KasiFreshLogo: React.FC<{ size?: "sm" | "md" | "lg" }> = ({ size = "md" }) => {
@@ -128,30 +130,22 @@ interface TimerProps {
   onExpire?: () => void;
 }
 
-const useCountdown = (initialSeconds: number, onExpire?: () => void) => {
+const useCountdown = (initialSeconds: number) => {
   const [timeLeft, setTimeLeft] = useState(initialSeconds);
-  const intervalRef = useRef<ReturnType<typeof setInterval> | null>(null);
+  const endAtRef = useRef(Date.now() + initialSeconds * 1000);
 
   const reset = useCallback(() => {
+    endAtRef.current = Date.now() + initialSeconds * 1000;
     setTimeLeft(initialSeconds);
   }, [initialSeconds]);
 
   useEffect(() => {
-    if (timeLeft <= 0) {
-      onExpire?.();
-      return;
-    }
-    intervalRef.current = setInterval(() => {
-      setTimeLeft((t) => {
-        if (t <= 1) {
-          clearInterval(intervalRef.current!);
-          return 0;
-        }
-        return t - 1;
-      });
-    }, 1000);
-    return () => clearInterval(intervalRef.current!);
-  }, [timeLeft, onExpire]);
+    const timerId = setInterval(() => {
+      const remaining = Math.max(0, Math.ceil((endAtRef.current - Date.now()) / 1000));
+      setTimeLeft(remaining);
+    }, 250);
+    return () => clearInterval(timerId);
+  }, []);
 
   return { timeLeft, reset };
 };
@@ -171,6 +165,8 @@ interface OtpFormProps {
   onBack?: () => void;
   logoSize?: "sm" | "md" | "lg";
   showBack?: boolean;
+  loading?: boolean;
+  message?: { text: string; type: "success" | "error" } | null;
 }
 
 const OtpFormContent: React.FC<OtpFormProps> = ({
@@ -184,6 +180,8 @@ const OtpFormContent: React.FC<OtpFormProps> = ({
   onBack,
   logoSize = "md",
   showBack = true,
+  loading = false,
+  message = null,
 }) => {
   const isOtpComplete = otp.every((d) => d !== "");
 
@@ -202,26 +200,38 @@ const OtpFormContent: React.FC<OtpFormProps> = ({
         Sent to +91 {phoneNumber}
       </Text>
 
+      {message && (
+        <View style={[styles.messageBox, message.type === "success" ? styles.messageSuccess : styles.messageError]}>
+          <Text style={message.type === "success" ? styles.messageTextSuccess : styles.messageTextError}>
+            {message.text}
+          </Text>
+        </View>
+      )}
+
       <OtpInputBoxes otp={otp} onOtpChange={onOtpChange} inputRefs={inputRefs} />
 
       <Text style={styles.timer}>{formatTime(timeLeft)}</Text>
 
       <TouchableOpacity
-        style={[styles.ctaButton, !isOtpComplete && styles.ctaButtonDisabled]}
+        style={[styles.ctaButton, (!isOtpComplete || loading || timeLeft === 0) && styles.ctaButtonDisabled]}
         onPress={onVerify}
-        disabled={!isOtpComplete}
+        disabled={!isOtpComplete || loading || timeLeft === 0}
         activeOpacity={0.85}
       >
-        <Text style={styles.ctaText}>VERIFY OTP</Text>
+        {loading ? (
+          <ActivityIndicator color="#FFF" size="small" />
+        ) : (
+          <Text style={styles.ctaText}>VERIFY OTP</Text>
+        )}
       </TouchableOpacity>
 
       <View style={styles.resendRow}>
         <Text style={styles.resendText}>Didn't receive the OTP? </Text>
         <TouchableOpacity
-          onPress={timeLeft === 0 ? onResend : undefined}
+          onPress={timeLeft === 0 && !loading ? onResend : undefined}
           activeOpacity={0.7}
         >
-          <Text style={[styles.resendLink, timeLeft > 0 && styles.resendLinkDisabled]}>
+          <Text style={[styles.resendLink, (timeLeft > 0 || loading) && styles.resendLinkDisabled]}>
             Resend
           </Text>
         </TouchableOpacity>
@@ -230,9 +240,12 @@ const OtpFormContent: React.FC<OtpFormProps> = ({
   );
 };
 
+import { api } from "../services/api";
+
 // ─── Verify OTP Screen ────────────────────────────────────────────────────────
 const VerifyOtpScreen: React.FC<VerifyOtpScreenProps> = ({
   phoneNumber = "98765 43210",
+  devOtp,
   onVerify,
   onResend,
   onBack,
@@ -252,20 +265,84 @@ const VerifyOtpScreen: React.FC<VerifyOtpScreenProps> = ({
     useRef<TextInput>(null),
   ];
 
+  const [loading, setLoading] = useState(false);
+  const [message, setMessage] = useState<{ text: string; type: "success" | "error" } | null>(
+    devOtp ? { text: `SMS was not sent. Enter code ${devOtp}.`, type: "error" } : null
+  );
   const { timeLeft, reset } = useCountdown(TIMER_SECONDS);
 
-  const handleVerify = () => {
-    const code = otp.join("");
-    if (code.length === OTP_LENGTH && onVerify) {
-      onVerify(code);
+  useEffect(() => {
+    if (devOtp && devOtp.length === OTP_LENGTH) {
+      setOtp(devOtp.split(""));
+      setMessage({ text: `SMS was not sent. Enter code ${devOtp}.`, type: "error" });
+    }
+  }, [devOtp]);
+
+  const handleVerify = async () => {
+    const code = otp.join("").replace(/\D/g, "");
+    if (timeLeft <= 0) {
+      setMessage({ text: "OTP expired. Tap Resend to get a new code.", type: "error" });
+      return;
+    }
+    if (code.length === OTP_LENGTH) {
+      setLoading(true);
+      setMessage(null);
+      try {
+        const responseData = await api.verifyOtp(phoneNumber, code);
+        if (responseData.success) {
+          setMessage({ text: responseData.message || "OTP verified successfully!", type: "success" });
+          setTimeout(() => {
+            onVerify?.(code);
+          }, 1000);
+        } else {
+          setMessage({
+            text: responseData.message || "Invalid OTP code. Please try again.",
+            type: "error",
+          });
+        }
+      } catch (err: any) {
+        setMessage({
+          text: err.message || "Network error. Please make sure the backend server is running.",
+          type: "error",
+        });
+      } finally {
+        setLoading(false);
+      }
     }
   };
 
-  const handleResend = () => {
+  const handleResend = async () => {
     setOtp(Array(OTP_LENGTH).fill(""));
     reset();
     inputRefs[0]?.current?.focus();
-    onResend?.();
+
+    setLoading(true);
+    setMessage(null);
+    try {
+      const responseData = await api.sendOtp(phoneNumber);
+      if (responseData.success) {
+        const nextCode = responseData.otp;
+        if (nextCode && nextCode.length === OTP_LENGTH) {
+          setOtp(nextCode.split(""));
+          setMessage({ text: `OTP resent! Enter code ${nextCode}.`, type: "success" });
+        } else {
+          setMessage({ text: responseData.message || "OTP resent successfully!", type: "success" });
+        }
+        onResend?.();
+      } else {
+        setMessage({
+          text: responseData.message || "Failed to resend OTP. Please try again.",
+          type: "error",
+        });
+      }
+    } catch (err: any) {
+      setMessage({
+        text: err.message || "Network error. Failed to resend OTP.",
+        type: "error",
+      });
+    } finally {
+      setLoading(false);
+    }
   };
 
   const formProps: OtpFormProps = {
@@ -277,6 +354,8 @@ const VerifyOtpScreen: React.FC<VerifyOtpScreenProps> = ({
     onVerify: handleVerify,
     onResend: handleResend,
     onBack,
+    loading,
+    message,
   };
 
   // ── Desktop two-column ─────────────────────────────────────────────────────
@@ -593,6 +672,32 @@ const styles = StyleSheet.create({
   illustrationOverlay: {
     ...StyleSheet.absoluteFill,
     backgroundColor: "rgba(46,125,50,0.08)",
+  },
+  messageBox: {
+    borderRadius: 8,
+    padding: 12,
+    marginBottom: 20,
+    borderWidth: 1,
+  },
+  messageSuccess: {
+    backgroundColor: "#E8F5E9",
+    borderColor: "#A5D6A7",
+  },
+  messageError: {
+    backgroundColor: "#FFEBEE",
+    borderColor: "#FFCDD2",
+  },
+  messageTextSuccess: {
+    color: "#2E7D32",
+    fontSize: 13,
+    fontWeight: "600",
+    textAlign: "center",
+  },
+  messageTextError: {
+    color: "#C62828",
+    fontSize: 13,
+    fontWeight: "600",
+    textAlign: "center",
   },
 });
 

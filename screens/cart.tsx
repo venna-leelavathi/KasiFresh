@@ -140,6 +140,7 @@ const TABS = [
 export interface CartProps {
     onNavigateToHome?: () => void;
     onNavigateToLogin?: () => void;
+    onBuyNow?: () => void;
 }
 
 const Logo: React.FC<{ size?: number }> = ({ size = 22 }) => (
@@ -152,7 +153,7 @@ const Logo: React.FC<{ size?: number }> = ({ size = 22 }) => (
     </View>
 );
 
-export default function Cart({ onNavigateToHome, onNavigateToLogin }: CartProps = {}) {
+export default function Cart({ onNavigateToHome, onNavigateToLogin, onBuyNow }: CartProps = {}) {
     const { width } = useWindowDimensions();
     const device = getDeviceType(width);
     const isMobile = device === 'mobile';
@@ -165,6 +166,56 @@ export default function Cart({ onNavigateToHome, onNavigateToLogin }: CartProps 
     const [activeTab, setActiveTab] = useState('Home');
     const [searchText, setSearchText] = useState('');
     const [addedToCart, setAddedToCart] = useState(false);
+
+    // Checkout: Location & Payment state
+    const [paymentMethod, setPaymentMethod] = useState<'upi' | 'cod' | null>(null);
+    const [upiId, setUpiId] = useState('');
+    const [manualAddress, setManualAddress] = useState('');
+    const [coords, setCoords] = useState<{ lat: number; lng: number } | null>(null);
+    const [locationLoading, setLocationLoading] = useState(false);
+    const [locationError, setLocationError] = useState<string | null>(null);
+    const [checkoutError, setCheckoutError] = useState<string | null>(null);
+
+    const handleUseCurrentLocation = () => {
+        setLocationError(null);
+        setCheckoutError(null);
+        if (Platform.OS === 'web' && typeof navigator !== 'undefined' && navigator.geolocation) {
+            setLocationLoading(true);
+            navigator.geolocation.getCurrentPosition(
+                (pos) => {
+                    const lat = pos.coords.latitude;
+                    const lng = pos.coords.longitude;
+                    setCoords({ lat, lng });
+                    setManualAddress(`Current Location (${lat.toFixed(5)}, ${lng.toFixed(5)})`);
+                    setLocationLoading(false);
+                },
+                (err) => {
+                    setLocationError(err.message || 'Unable to fetch current location. Please allow location access.');
+                    setLocationLoading(false);
+                },
+                { enableHighAccuracy: true, timeout: 10000 }
+            );
+        } else {
+            setLocationError('GPS location is not available on this device. Please enter your address manually.');
+        }
+    };
+
+    const handleConfirmOrder = () => {
+        if (!manualAddress.trim() && !coords) {
+            setCheckoutError('Please select your current location or enter a delivery address manually.');
+            return;
+        }
+        if (!paymentMethod) {
+            setCheckoutError('Please choose a payment method (PhonePe / UPI or Cash on Delivery).');
+            return;
+        }
+        if (paymentMethod === 'upi' && !upiId.trim()) {
+            setCheckoutError('Please enter your UPI ID (e.g., name@ybl) for PhonePe / UPI payment.');
+            return;
+        }
+        setCheckoutError(null);
+        onBuyNow?.();
+    };
 
     const containerMaxWidth = useMemo(() => {
         if (device === 'desktop') return 1280;
@@ -185,6 +236,8 @@ export default function Cart({ onNavigateToHome, onNavigateToLogin }: CartProps 
 
     const price = 15;
     const totalPrice = price * quantity;
+    const deliveryFee = totalPrice >= 199 ? 0 : 25;
+    const grandTotal = totalPrice + deliveryFee;
 
     return (
         <SafeAreaView style={styles.safeArea}>
@@ -316,21 +369,204 @@ export default function Cart({ onNavigateToHome, onNavigateToLogin }: CartProps 
                                 </View>
                             </View>
 
-                            {/* Add to cart button */}
-                            <TouchableOpacity
-                                style={[styles.addToCartBtn, addedToCart && styles.addToCartBtnSuccess]}
-                                onPress={handleAddToCart}
-                                activeOpacity={0.85}
+                            {/* Action Buttons Row */}
+                            <View style={styles.buttonRow}>
+                                <TouchableOpacity
+                                    style={[styles.addToCartBtn, addedToCart && styles.addToCartBtnSuccess]}
+                                    onPress={handleAddToCart}
+                                    activeOpacity={0.85}
+                                >
+                                    <Icon
+                                        as={addedToCart ? CheckCircleFillIcon : CartIcon}
+                                        size={18}
+                                        color={COLORS.primary}
+                                    />
+                                    <Text style={styles.addToCartText}>
+                                        {addedToCart ? `Added` : 'Add to Cart'}
+                                    </Text>
+                                </TouchableOpacity>
+
+                                <TouchableOpacity
+                                    style={styles.buyNowBtnDetail}
+                                    onPress={handleConfirmOrder}
+                                    activeOpacity={0.85}
+                                >
+                                    <Text style={styles.buyNowTextDetail}>Confirm Order • ₹{grandTotal}</Text>
+                                </TouchableOpacity>
+                            </View>
+
+                            {/* ── CHECKOUT SUMMARY: TOTAL, LOCATION & PAYMENT ── */}
+                            <View
+                                style={{
+                                    marginTop: 18,
+                                    padding: 16,
+                                    borderRadius: 14,
+                                    backgroundColor: '#FFFFFF',
+                                    borderWidth: 1,
+                                    borderColor: COLORS.border,
+                                    gap: 12,
+                                }}
                             >
-                                <Icon
-                                    as={addedToCart ? CheckCircleFillIcon : CartIcon}
-                                    size={18}
-                                    color="#FFFFFF"
-                                />
-                                <Text style={styles.addToCartText}>
-                                    {addedToCart ? `Added · ₹${totalPrice}` : 'Add to Cart'}
+                                <Text style={{ fontSize: 16, fontWeight: '700', color: COLORS.text }}>
+                                    Order Summary & Checkout
                                 </Text>
-                            </TouchableOpacity>
+
+                                {/* Total cost breakdown */}
+                                <View style={{ gap: 6, paddingBottom: 10, borderBottomWidth: 1, borderBottomColor: COLORS.border }}>
+                                    <View style={{ flexDirection: 'row', justifyContent: 'space-between' }}>
+                                        <Text style={{ color: COLORS.textMuted, fontSize: 13 }}>
+                                            Items Subtotal ({quantity} × ₹{price})
+                                        </Text>
+                                        <Text style={{ color: COLORS.text, fontWeight: '600', fontSize: 13 }}>₹{totalPrice}</Text>
+                                    </View>
+                                    <View style={{ flexDirection: 'row', justifyContent: 'space-between' }}>
+                                        <Text style={{ color: COLORS.textMuted, fontSize: 13 }}>Delivery Fee</Text>
+                                        <Text style={{ color: deliveryFee === 0 ? COLORS.primary : COLORS.text, fontWeight: '600', fontSize: 13 }}>
+                                            {deliveryFee === 0 ? 'FREE' : `₹${deliveryFee}`}
+                                        </Text>
+                                    </View>
+                                    <View style={{ flexDirection: 'row', justifyContent: 'space-between', marginTop: 4 }}>
+                                        <Text style={{ color: COLORS.text, fontWeight: '700', fontSize: 15 }}>Total Cost</Text>
+                                        <Text style={{ color: COLORS.primary, fontWeight: '800', fontSize: 16 }}>₹{grandTotal}</Text>
+                                    </View>
+                                </View>
+
+                                {/* Delivery Location */}
+                                <View style={{ gap: 8 }}>
+                                    <Text style={{ fontSize: 14, fontWeight: '700', color: COLORS.text }}>
+                                        Delivery Location *
+                                    </Text>
+                                    <TouchableOpacity
+                                        style={{
+                                            flexDirection: 'row',
+                                            alignItems: 'center',
+                                            justifyContent: 'center',
+                                            gap: 8,
+                                            paddingVertical: 10,
+                                            borderRadius: 10,
+                                            backgroundColor: COLORS.chipBg,
+                                            borderWidth: 1,
+                                            borderColor: COLORS.primary,
+                                        }}
+                                        onPress={handleUseCurrentLocation}
+                                        activeOpacity={0.8}
+                                    >
+                                        <Icon as={GeoAltIcon} size={15} color={COLORS.primary} />
+                                        <Text style={{ color: COLORS.primary, fontWeight: '700', fontSize: 13 }}>
+                                            {locationLoading ? 'Fetching Current Location...' : 'Use Current Location (GPS)'}
+                                        </Text>
+                                    </TouchableOpacity>
+                                    {locationError && (
+                                        <Text style={{ color: '#c62828', fontSize: 12 }}>{locationError}</Text>
+                                    )}
+                                    <TextInput
+                                        value={manualAddress}
+                                        onChangeText={(t) => {
+                                            setManualAddress(t);
+                                            setCheckoutError(null);
+                                        }}
+                                        placeholder="Or enter delivery address manually (House No, Street, Area, Pincode)"
+                                        placeholderTextColor={COLORS.textFaint}
+                                        style={{
+                                            borderWidth: 1,
+                                            borderColor: COLORS.border,
+                                            borderRadius: 10,
+                                            paddingHorizontal: 12,
+                                            paddingVertical: 10,
+                                            fontSize: 13,
+                                            color: COLORS.text,
+                                            backgroundColor: '#FAFCF9',
+                                        }}
+                                    />
+                                    {coords && Platform.OS === 'web' && (
+                                        <View style={{ borderRadius: 10, overflow: 'hidden', borderWidth: 1, borderColor: COLORS.border }}>
+                                            <iframe
+                                                title="Current Location Map"
+                                                src={`https://www.openstreetmap.org/export/embed.html?bbox=${coords.lng - 0.01},${coords.lat - 0.01},${coords.lng + 0.01},${coords.lat + 0.01}&layer=mapnik&marker=${coords.lat},${coords.lng}`}
+                                                style={{ width: '100%', height: 180, border: 0 }}
+                                            />
+                                        </View>
+                                    )}
+                                </View>
+
+                                {/* Payment Options */}
+                                <View style={{ gap: 8 }}>
+                                    <Text style={{ fontSize: 14, fontWeight: '700', color: COLORS.text }}>
+                                        Payment Method *
+                                    </Text>
+                                    <View style={{ flexDirection: 'row', gap: 10 }}>
+                                        <TouchableOpacity
+                                            style={{
+                                                flex: 1,
+                                                paddingVertical: 11,
+                                                paddingHorizontal: 10,
+                                                borderRadius: 10,
+                                                borderWidth: 1.5,
+                                                borderColor: paymentMethod === 'upi' ? COLORS.primary : COLORS.border,
+                                                backgroundColor: paymentMethod === 'upi' ? COLORS.chipBg : '#fff',
+                                                alignItems: 'center',
+                                            }}
+                                            onPress={() => {
+                                                setPaymentMethod('upi');
+                                                setCheckoutError(null);
+                                            }}
+                                        >
+                                            <Text style={{ fontWeight: '700', fontSize: 13, color: COLORS.text }}>
+                                                PhonePe / UPI
+                                            </Text>
+                                        </TouchableOpacity>
+                                        <TouchableOpacity
+                                            style={{
+                                                flex: 1,
+                                                paddingVertical: 11,
+                                                paddingHorizontal: 10,
+                                                borderRadius: 10,
+                                                borderWidth: 1.5,
+                                                borderColor: paymentMethod === 'cod' ? COLORS.primary : COLORS.border,
+                                                backgroundColor: paymentMethod === 'cod' ? COLORS.chipBg : '#fff',
+                                                alignItems: 'center',
+                                            }}
+                                            onPress={() => {
+                                                setPaymentMethod('cod');
+                                                setCheckoutError(null);
+                                            }}
+                                        >
+                                            <Text style={{ fontWeight: '700', fontSize: 13, color: COLORS.text }}>
+                                                Cash on Delivery
+                                            </Text>
+                                        </TouchableOpacity>
+                                    </View>
+                                    {paymentMethod === 'upi' && (
+                                        <TextInput
+                                            value={upiId}
+                                            onChangeText={(t) => {
+                                                setUpiId(t);
+                                                setCheckoutError(null);
+                                            }}
+                                            placeholder="Enter UPI ID (e.g., 9876543210@ybl)"
+                                            placeholderTextColor={COLORS.textFaint}
+                                            style={{
+                                                borderWidth: 1,
+                                                borderColor: COLORS.border,
+                                                borderRadius: 10,
+                                                paddingHorizontal: 12,
+                                                paddingVertical: 10,
+                                                fontSize: 13,
+                                                color: COLORS.text,
+                                                backgroundColor: '#FAFCF9',
+                                            }}
+                                        />
+                                    )}
+                                </View>
+
+                                {checkoutError && (
+                                    <View style={{ backgroundColor: '#fdecea', padding: 10, borderRadius: 8 }}>
+                                        <Text style={{ color: '#c62828', fontSize: 12, fontWeight: '600' }}>
+                                            {checkoutError}
+                                        </Text>
+                                    </View>
+                                )}
+                            </View>
 
                             {/* info cards: delivery / quality / returns */}
                             <View
@@ -1050,20 +1286,42 @@ const styles = StyleSheet.create({
         fontWeight: '700',
         color: COLORS.text,
     },
+    buttonRow: {
+        flexDirection: 'row',
+        gap: 12,
+        marginBottom: 28,
+    },
     addToCartBtn: {
+        flex: 1,
         flexDirection: 'row',
         alignItems: 'center',
         justifyContent: 'center',
         gap: 10,
+        backgroundColor: '#FFFFFF',
+        borderWidth: 2,
+        borderColor: COLORS.primary,
+        height: 52,
+        borderRadius: 14,
+    },
+    addToCartBtnSuccess: {
+        backgroundColor: COLORS.chipBg,
+        borderColor: COLORS.primary,
+    },
+    addToCartText: {
+        color: COLORS.primary,
+        fontSize: 15.5,
+        fontWeight: '700',
+    },
+    buyNowBtnDetail: {
+        flex: 1.2,
+        flexDirection: 'row',
+        alignItems: 'center',
+        justifyContent: 'center',
         backgroundColor: COLORS.primary,
         height: 52,
         borderRadius: 14,
-        marginBottom: 28,
     },
-    addToCartBtnSuccess: {
-        backgroundColor: COLORS.primaryDark,
-    },
-    addToCartText: {
+    buyNowTextDetail: {
         color: '#FFFFFF',
         fontSize: 15.5,
         fontWeight: '700',

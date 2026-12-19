@@ -12,12 +12,13 @@ import {
   KeyboardAvoidingView,
   SafeAreaView,
   StatusBar,
+  ActivityIndicator,
 } from "react-native";
 
 // ─── Types ───────────────────────────────────────────────────────────────────
 interface LoginScreenProps {
   onGetOtp?: (phoneNumber: string) => void;
-  onNavigateToOtp?: (phoneNumber: string) => void;
+  onNavigateToOtp?: (phoneNumber: string, devOtp?: string) => void;
 }
 
 // ─── Logo Component ──────────────────────────────────────────────────────────
@@ -49,6 +50,8 @@ const CountryCodeSelector: React.FC = () => (
   </TouchableOpacity>
 );
 
+import { api } from "../services/api";
+
 // ─── Login Screen ─────────────────────────────────────────────────────────────
 const LoginScreen: React.FC<LoginScreenProps> = ({ onNavigateToOtp }) => {
   const { width } = useWindowDimensions();
@@ -59,7 +62,8 @@ const LoginScreen: React.FC<LoginScreenProps> = ({ onNavigateToOtp }) => {
   const [phone, setPhone] = useState("");
   const [focused, setFocused] = useState(false);
   const [showSplash, setShowSplash] = useState(true);
-
+  const [loading, setLoading] = useState(false);
+  const [message, setMessage] = useState<{ text: string; type: "success" | "error" } | null>(null);
 
   useEffect(() => {
     const timer = setTimeout(() => {
@@ -85,9 +89,35 @@ const LoginScreen: React.FC<LoginScreenProps> = ({ onNavigateToOtp }) => {
     );
   }
 
-  const handleGetOtp = () => {
+  const handleGetOtp = async () => {
     if (phone.length === 10 && onNavigateToOtp) {
-      onNavigateToOtp(phone);
+      setLoading(true);
+      setMessage(null);
+      try {
+        const responseData = await api.sendOtp(phone);
+        if (responseData.success) {
+          const devOtp = responseData.otp;
+          setMessage({
+            text: responseData.message || "OTP sent successfully!",
+            type: "success",
+          });
+          setTimeout(() => {
+            onNavigateToOtp(phone, devOtp);
+          }, 800);
+        } else {
+          setMessage({
+            text: responseData.message || "Failed to send OTP. Please check your number.",
+            type: "error",
+          });
+        }
+      } catch (err: any) {
+        setMessage({
+          text: err.message || "Network error. Please make sure the backend server is running.",
+          type: "error",
+        });
+      } finally {
+        setLoading(false);
+      }
     }
   };
 
@@ -101,6 +131,14 @@ const LoginScreen: React.FC<LoginScreenProps> = ({ onNavigateToOtp }) => {
             <KasiFreshLogo size="lg" />
             <Text style={styles.heading}>Login / Signup</Text>
             <Text style={styles.subheading}>Enter your mobile number to continue</Text>
+
+            {message && (
+              <View style={[styles.messageBox, message.type === "success" ? styles.messageSuccess : styles.messageError]}>
+                <Text style={message.type === "success" ? styles.messageTextSuccess : styles.messageTextError}>
+                  {message.text}
+                </Text>
+              </View>
+            )}
 
             <View style={styles.phoneRow}>
               <CountryCodeSelector />
@@ -118,11 +156,16 @@ const LoginScreen: React.FC<LoginScreenProps> = ({ onNavigateToOtp }) => {
             </View>
 
             <TouchableOpacity
-              style={[styles.ctaButton, phone.length < 10 && styles.ctaButtonDisabled]}
+              style={[styles.ctaButton, (phone.length < 10 || loading) && styles.ctaButtonDisabled]}
               onPress={handleGetOtp}
+              disabled={phone.length < 10 || loading}
               activeOpacity={0.85}
             >
-              <Text style={styles.ctaText}>GET OTP</Text>
+              {loading ? (
+                <ActivityIndicator color="#FFF" size="small" />
+              ) : (
+                <Text style={styles.ctaText}>GET OTP</Text>
+              )}
             </TouchableOpacity>
 
             <TermsText />
@@ -156,6 +199,14 @@ const LoginScreen: React.FC<LoginScreenProps> = ({ onNavigateToOtp }) => {
             <Text style={styles.heading}>Login / Signup</Text>
             <Text style={styles.subheading}>Enter your mobile number to continue</Text>
 
+            {message && (
+              <View style={[styles.messageBox, message.type === "success" ? styles.messageSuccess : styles.messageError]}>
+                <Text style={message.type === "success" ? styles.messageTextSuccess : styles.messageTextError}>
+                  {message.text}
+                </Text>
+              </View>
+            )}
+
             <View style={styles.phoneRow}>
               <CountryCodeSelector />
               <TextInput
@@ -172,11 +223,16 @@ const LoginScreen: React.FC<LoginScreenProps> = ({ onNavigateToOtp }) => {
             </View>
 
             <TouchableOpacity
-              style={[styles.ctaButton, phone.length < 10 && styles.ctaButtonDisabled]}
+              style={[styles.ctaButton, (phone.length < 10 || loading) && styles.ctaButtonDisabled]}
               onPress={handleGetOtp}
+              disabled={phone.length < 10 || loading}
               activeOpacity={0.85}
             >
-              <Text style={styles.ctaText}>GET OTP</Text>
+              {loading ? (
+                <ActivityIndicator color="#FFF" size="small" />
+              ) : (
+                <Text style={styles.ctaText}>GET OTP</Text>
+              )}
             </TouchableOpacity>
 
             <TermsText />
@@ -209,6 +265,14 @@ const LoginScreen: React.FC<LoginScreenProps> = ({ onNavigateToOtp }) => {
             <Text style={styles.heading}>Login / Signup</Text>
             <Text style={styles.subheading}>Enter your mobile number to continue</Text>
 
+            {message && (
+              <View style={[styles.messageBox, message.type === "success" ? styles.messageSuccess : styles.messageError]}>
+                <Text style={message.type === "success" ? styles.messageTextSuccess : styles.messageTextError}>
+                  {message.text}
+                </Text>
+              </View>
+            )}
+
             <View style={styles.phoneRow}>
               <CountryCodeSelector />
               <TextInput
@@ -225,11 +289,16 @@ const LoginScreen: React.FC<LoginScreenProps> = ({ onNavigateToOtp }) => {
             </View>
 
             <TouchableOpacity
-              style={[styles.ctaButton, phone.length < 10 && styles.ctaButtonDisabled]}
+              style={[styles.ctaButton, (phone.length < 10 || loading) && styles.ctaButtonDisabled]}
               onPress={handleGetOtp}
+              disabled={phone.length < 10 || loading}
               activeOpacity={0.85}
             >
-              <Text style={styles.ctaText}>GET OTP</Text>
+              {loading ? (
+                <ActivityIndicator color="#FFF" size="small" />
+              ) : (
+                <Text style={styles.ctaText}>GET OTP</Text>
+              )}
             </TouchableOpacity>
 
             <TermsText />
@@ -505,6 +574,32 @@ const styles = StyleSheet.create({
   illustrationOverlay: {
     ...StyleSheet.absoluteFill,
     backgroundColor: "rgba(46,125,50,0.08)",
+  },
+  messageBox: {
+    borderRadius: 8,
+    padding: 12,
+    marginBottom: 20,
+    borderWidth: 1,
+  },
+  messageSuccess: {
+    backgroundColor: "#E8F5E9",
+    borderColor: "#A5D6A7",
+  },
+  messageError: {
+    backgroundColor: "#FFEBEE",
+    borderColor: "#FFCDD2",
+  },
+  messageTextSuccess: {
+    color: "#2E7D32",
+    fontSize: 13,
+    fontWeight: "600",
+    textAlign: "center",
+  },
+  messageTextError: {
+    color: "#C62828",
+    fontSize: 13,
+    fontWeight: "600",
+    textAlign: "center",
   },
 });
 

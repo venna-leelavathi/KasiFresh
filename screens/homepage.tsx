@@ -728,30 +728,34 @@ const ccS = StyleSheet.create({
 });
 
 // ─── Product Card ─────────────────────────────────────────────────────────────
-const ProdCard: React.FC<{ item: typeof PRODUCTS[0]; w: number; qty: number; onAdd: () => void; onInc: () => void; onDec: () => void; onWishlist: () => void }> =
-    ({ item, w, qty, onAdd, onInc, onDec, onWishlist }) => {
+const ProdCard: React.FC<{ item: typeof PRODUCTS[0]; w: number; qty: number; onAdd: () => void; onInc: () => void; onDec: () => void; onWishlist: () => void; onPress?: () => void }> =
+    ({ item, w, qty, onAdd, onInc, onDec, onWishlist, onPress }) => {
         const [wished, setWished] = useState(false);
         const handleWish = () => { setWished(!wished); onWishlist(); };
         return (
             <View style={[pcS.card, { width: w }]}>
-                <View style={pcS.imgWrap}>
-                    {item.disc && (
-                        <View style={pcS.discBadge}>
-                            <Text style={pcS.discTxt}>{item.disc}</Text>
-                        </View>
-                    )}
-                    <Image source={{ uri: item.image }} style={pcS.img} resizeMode="cover" />
-                    <TouchableOpacity style={pcS.wishBtn} onPress={handleWish} activeOpacity={0.8}>
-                        <Ionicons name={wished ? "heart" : "heart-outline"} size={18} color={wished ? C.red : C.grey} />
-                    </TouchableOpacity>
-                </View>
-                <View style={pcS.info}>
-                    <Text style={pcS.name} numberOfLines={2}>{item.name}</Text>
-                    <View style={pcS.priceRow}>
-                        <Text style={pcS.price}>₹{item.price}</Text>
-                        <Text style={pcS.unit}> / {item.unit}</Text>
-                        {item.orig && <Text style={pcS.orig}>₹{item.orig}</Text>}
+                <TouchableOpacity onPress={onPress} activeOpacity={0.9}>
+                    <View style={pcS.imgWrap}>
+                        {item.disc && (
+                            <View style={pcS.discBadge}>
+                                <Text style={pcS.discTxt}>{item.disc}</Text>
+                            </View>
+                        )}
+                        <Image source={{ uri: item.image }} style={pcS.img} resizeMode="cover" />
+                        <TouchableOpacity style={pcS.wishBtn} onPress={handleWish} activeOpacity={0.8}>
+                            <Ionicons name={wished ? "heart" : "heart-outline"} size={18} color={wished ? C.red : C.grey} />
+                        </TouchableOpacity>
                     </View>
+                    <View style={pcS.info}>
+                        <Text style={pcS.name} numberOfLines={2}>{item.name}</Text>
+                        <View style={pcS.priceRow}>
+                            <Text style={pcS.price}>₹{item.price}</Text>
+                            <Text style={pcS.unit}> / {item.unit}</Text>
+                            {item.orig && <Text style={pcS.orig}>₹{item.orig}</Text>}
+                        </View>
+                    </View>
+                </TouchableOpacity>
+                <View style={{ paddingHorizontal: 10, paddingBottom: 10 }}>
                     {qty === 0 ? (
                         <TouchableOpacity style={pcS.addBtn} onPress={onAdd} activeOpacity={0.85}>
                             <MaterialCommunityIcons name="plus" size={14} color={C.white} />
@@ -869,6 +873,9 @@ export interface HomeScreenProps {
     onLogout?: () => void;
     onLoginPress?: () => void;
     onNavigateToCart?: () => void;
+    hideHeader?: boolean;
+    onNavigateToCategories?: () => void;
+    onNavigateToProductDetails?: (productId: string) => void;
 }
 
 // ─── Home Screen ──────────────────────────────────────────────────────────────
@@ -878,6 +885,9 @@ const HomeScreen = ({
     onLogout,
     onLoginPress,
     onNavigateToCart,
+    hideHeader = false,
+    onNavigateToCategories,
+    onNavigateToProductDetails,
 }: HomeScreenProps) => {
     const { width } = useWindowDimensions();
     const isMobile = width < 768;
@@ -952,7 +962,7 @@ const HomeScreen = ({
             )}
 
             {/* ── Header ── */}
-            {isMobile ? (
+            {!hideHeader && (isMobile ? (
                 <MobileHeader
                     city={city}
                     cartCount={cartCount}
@@ -981,12 +991,12 @@ const HomeScreen = ({
                     searchQuery={searchQuery}
                     setSearchQuery={setSearchQuery}
                 />
-            )}
+            ))}
 
             {/* ── Main Content ── */}
             <ScrollView
                 showsVerticalScrollIndicator={false}
-                contentContainerStyle={{ paddingHorizontal: hPad, paddingTop: 16, paddingBottom: isMobile ? 90 : 40 }}
+                contentContainerStyle={{ paddingHorizontal: hPad, paddingTop: 16, paddingBottom: hideHeader ? 32 : isMobile ? 90 : 40 }}
             >
                 {/* Hero */}
                 <View style={{ marginBottom: 20 }}>
@@ -1007,10 +1017,30 @@ const HomeScreen = ({
 
                 {/* Categories */}
                 <View style={{ marginBottom: 28 }}>
-                    <SectionHead title="Shop by Categories" onViewAll={() => show("🛒 All categories coming soon!")} />
+                    <SectionHead
+                        title="Shop by Categories"
+                        onViewAll={() => {
+                            if (onNavigateToCategories) {
+                                onNavigateToCategories();
+                            } else {
+                                show("🛒 All categories coming soon!");
+                            }
+                        }}
+                    />
                     <View style={{ flexDirection: "row", flexWrap: "wrap", gap }}>
                         {CATEGORIES.map((c) => (
-                            <CatCard key={c.id} item={c} w={catW} onPress={() => show(`🌿 Opening ${c.name}...`)} />
+                            <CatCard
+                                key={c.id}
+                                item={c}
+                                w={catW}
+                                onPress={() => {
+                                    if (onNavigateToCategories) {
+                                        onNavigateToCategories();
+                                    } else {
+                                        show(`🌿 Opening ${c.name}...`);
+                                    }
+                                }}
+                            />
                         ))}
                     </View>
                 </View>
@@ -1037,6 +1067,13 @@ const HomeScreen = ({
                                     onInc={() => setQty(p.id, 1)}
                                     onDec={() => setQty(p.id, -1)}
                                     onWishlist={() => show(`❤️ Wishlist updated!`)}
+                                    onPress={() => {
+                                        if (onNavigateToProductDetails) {
+                                            onNavigateToProductDetails(p.id);
+                                        } else {
+                                            show(`🔍 Opening details for ${p.name}...`);
+                                        }
+                                    }}
                                 />
                             ))}
                         </View>
@@ -1046,13 +1083,24 @@ const HomeScreen = ({
                 {/* Promo Banners */}
                 <View style={{ flexDirection: "row", flexWrap: "wrap", gap, marginBottom: 8 }}>
                     {PROMOS.slice(0, promoCols).map((b) => (
-                        <PromoBanner key={b.id} item={b} w={promoW} onShop={() => show(`🛒 ${b.sub} deals loading...`)} />
+                        <PromoBanner
+                            key={b.id}
+                            item={b}
+                            w={promoW}
+                            onShop={() => {
+                                if (onNavigateToCategories) {
+                                    onNavigateToCategories();
+                                } else {
+                                    show(`🛒 ${b.sub} deals loading...`);
+                                }
+                            }}
+                        />
                     ))}
                 </View>
             </ScrollView>
 
             {/* ── Bottom Nav (mobile) ── */}
-            {isMobile && (
+            {!hideHeader && isMobile && (
                 <BottomNav cartCount={cartCount} onCart={handleCartPress} />
             )}
 
